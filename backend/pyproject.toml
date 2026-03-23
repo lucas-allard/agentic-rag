@@ -1,0 +1,60 @@
+[project]
+name = "agentic-rag"
+version = "0.1.0"
+description = "Agentic RAG assistant for Zuhiatz Solutions — industrial expertise archives"
+requires-python = ">=3.12"
+dependencies = [
+    # -- Web framework --
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.34,<1",
+    "sse-starlette>=2,<3",
+    "pydantic>=2,<3",
+    "pydantic-settings>=2,<3",
+
+    # -- Database --
+    "sqlalchemy[asyncio]>=2,<3",
+    "asyncpg>=0.30,<1",
+    "pgvector>=0.3,<1",
+    "alembic>=1.14,<2",
+
+    # -- Agent / LLM --
+    "langchain>=0.3,<1",
+    "langgraph>=0.3,<1",
+    "langchain-openai>=0.3,<1",
+    "langsmith>=0.3,<1",
+
+    # -- Document parsing --
+    "pymupdf>=1.25,<2",
+
+    # -- Utilities --
+    "python-dotenv>=1,<2",
+    "httpx>=0.28,<1",
+    "tenacity>=9,<10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<9",
+    "pytest-asyncio>=0.24,<1",
+    "pytest-cov>=6,<7",
+    "httpx>=0.28,<1",
+    "ruff>=0.9,<1",
+]
+ocr = [
+    "docling>=2,<3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
