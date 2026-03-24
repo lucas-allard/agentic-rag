@@ -83,10 +83,10 @@ async def full_text_search(
         return []
         
     ts_query = func.plainto_tsquery("french", query)
-    rank_col = func.ts_rank(Chunk.fts_vector, ts_query).label("rank")
+    rank_col = func.ts_rank(Chunk.search_vector, ts_query).label("rank")
     
     stmt = select(Chunk, rank_col)
-    stmt = stmt.where(Chunk.fts_vector.op("@@")(ts_query))
+    stmt = stmt.where(Chunk.search_vector.op("@@")(ts_query))
     stmt = stmt.where(Chunk.is_parent == False)
 
     if filters:
