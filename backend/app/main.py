@@ -30,6 +30,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+from app.api import chat, documents
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Restrict in production
@@ -38,6 +40,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(chat.router)
+app.include_router(documents.router)
 
 @app.get("/health")
 async def health_check():

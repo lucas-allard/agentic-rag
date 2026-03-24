@@ -10,26 +10,23 @@ dependencies = [
     "sse-starlette>=2,<3",
     "pydantic>=2,<3",
     "pydantic-settings>=2,<3",
-
     # -- Database --
     "sqlalchemy[asyncio]>=2,<3",
     "asyncpg>=0.30,<1",
     "pgvector>=0.3,<1",
     "alembic>=1.14,<2",
-
     # -- Agent / LLM --
     "langchain>=0.3,<1",
     "langgraph>=0.3,<1",
     "langchain-openai>=0.3,<1",
     "langsmith>=0.3,<1",
-
     # -- Document parsing --
     "pymupdf>=1.25,<2",
-
     # -- Utilities --
     "python-dotenv>=1,<2",
     "httpx>=0.28,<1",
     "tenacity>=9,<10",
+    "psycopg2-binary>=2.9.11",
 ]
 
 [project.optional-dependencies]

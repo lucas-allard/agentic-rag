@@ -117,3 +117,43 @@ def build_extraction_prompt(text: str) -> str:
     # Limit to first ~2000 chars (usually covers the first page)
     truncated = text[:2000]
     return EXTRACTION_PROMPT.format(text=truncated)
+
+
+async def extract_all_metadata(text: str, filename: str) -> dict:
+    """Orchestrate the metadata extraction using Azure OpenAI with regex fallback.
+    
+    Args:
+        text: The full text of the document.
+        filename: Name of the original file.
+        
+    Returns:
+        A dictionary containing the structured metadata fields.
+    """
+    from app.services.azure_openai import get_azure_chat_model
+    from app.config import settings
+
+    logger.info("Extracting metadata for %s...", filename)
+    
+    # Extract structural hints from text (e.g. typical headers)
+    # Using grading/nano model because this is a simple extraction task
+    llm = get_azure_chat_model(model_type="grading")
+    prompt = build_extraction_prompt(text)
+    
+    try:
+        # LLM Invocation
+        response = await llm.ainvoke(prompt)
+        metadata_obj = parse_llm_metadata_response(response.content)
+        
+        # Merge with regex fallback for missing fields
+        fallback_obj = extract_metadata_from_text(text)
+        
+        if not metadata_obj.reference and fallback_obj.reference:
+            metadata_obj.reference = fallback_obj.reference
+        if not metadata_obj.report_date and fallback_obj.report_date:
+            metadata_obj.report_date = fallback_obj.report_date
+            
+    except Exception as exc:
+        logger.error("Failed LLM extraction for %s: %s. Using regex fallback.", filename, exc)
+        metadata_obj = extract_metadata_from_text(text)
+    
+    return metadata_obj.to_dict()

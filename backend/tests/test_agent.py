@@ -92,18 +92,34 @@ class TestTools:
         }
         assert names == expected
 
-    def test_search_documents_invocable(self):
+    @pytest.mark.asyncio
+    async def test_search_documents_invocable(self, monkeypatch):
         """search_documents should be callable."""
-        result = search_documents.invoke({"query": "test query", "top_k": 5})
+        from unittest.mock import AsyncMock, MagicMock
+        monkeypatch.setattr("app.agent.tools.hybrid_search", AsyncMock(return_value=[]))
+        mock_cm = MagicMock()
+        mock_cm.__aenter__ = AsyncMock()
+        mock_cm.__aexit__ = AsyncMock()
+        monkeypatch.setattr("app.agent.tools.async_session", lambda: mock_cm)
+        result = await search_documents.ainvoke({"query": "test query", "top_k": 5})
         assert isinstance(result, str)
+        assert "Aucun document" in result
 
-    def test_filter_by_metadata_invocable(self):
+    @pytest.mark.asyncio
+    async def test_filter_by_metadata_invocable(self, monkeypatch):
         """filter_by_metadata should accept keyword args."""
-        result = filter_by_metadata.invoke({
+        from unittest.mock import AsyncMock, MagicMock
+        monkeypatch.setattr("app.agent.tools.hybrid_search", AsyncMock(return_value=[]))
+        mock_cm = MagicMock()
+        mock_cm.__aenter__ = AsyncMock()
+        mock_cm.__aexit__ = AsyncMock()
+        monkeypatch.setattr("app.agent.tools.async_session", lambda: mock_cm)
+        result = await filter_by_metadata.ainvoke({
             "reference": "2024-0142",
             "machine": "compresseur",
         })
         assert isinstance(result, str)
+        assert "Aucun document" in result
 
     def test_get_document_summary_invocable(self):
         result = get_document_summary.invoke({"document_reference": "REF-001"})

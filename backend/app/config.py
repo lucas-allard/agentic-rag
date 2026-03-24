@@ -17,6 +17,9 @@ class Settings(BaseSettings):
 
     # ── Azure OpenAI ────────────────────────────────────
     azure_openai_endpoint: str = Field(default="", alias="AZURE_OPENAI_ENDPOINT")
+    azure_openai_embedding_endpoint: str | None = Field(
+        default=None, alias="AZURE_OPENAI_EMBEDDING_ENDPOINT"
+    )
     azure_openai_api_key: str = Field(default="", alias="AZURE_OPENAI_API_KEY")
     azure_openai_api_version: str = Field(
         default="2025-04-01-preview", alias="AZURE_OPENAI_API_VERSION"

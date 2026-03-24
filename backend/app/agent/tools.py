@@ -1,15 +1,19 @@
 """Agent tools — the 5 tools available to the ReAct agent."""
 
+import json
 import logging
 from typing import Optional
 
 from langchain_core.tools import tool
 
+from app.database import async_session
+from app.retrieval.hybrid_search import hybrid_search
+
 logger = logging.getLogger(__name__)
 
 
 @tool
-def search_documents(query: str, top_k: int = 8) -> str:
+async def search_documents(query: str, top_k: int = 5) -> str:
     """Search the expertise archives using hybrid search (semantic + full-text).
 
     Use this tool for any factual question that requires finding information
@@ -17,21 +21,36 @@ def search_documents(query: str, top_k: int = 8) -> str:
 
     Args:
         query: The search query in natural language.
-        top_k: Number of results to return (default 8).
+        top_k: Number of results to return (default 5).
 
     Returns:
         Formatted search results with document references and content.
     """
-    # Placeholder — will be wired to hybrid_search in Phase 5
     logger.info("search_documents called: query=%r, top_k=%d", query, top_k)
-    return (
-        "Aucun document trouvé. "
-        "Le système de recherche n'est pas encore connecté à la base de données."
-    )
+    
+    try:
+        async with async_session() as session:
+            results = await hybrid_search(session, query, top_k=top_k)
+            
+            if not results:
+                return "Aucun document trouvé pour cette recherche."
+                
+            formatted = []
+            for r in results:
+                # Add citation reference inline in tool output so the LLM can cite it
+                content = r.parent_content if r.parent_content else r.content
+                cite = f"[Ref: {r.reference or r.filename}, Page: {r.page_start or 'N/A'}]"
+                formatted.append(f"{cite}\n{content}\n")
+                
+            return "\n---\n".join(formatted)
+            
+    except Exception as exc:
+        logger.error("Error in search_documents: %s", exc)
+        return "Erreur lors de la recherche dans la base de données."
 
 
 @tool
-def filter_by_metadata(
+async def filter_by_metadata(
     reference: Optional[str] = None,
     client: Optional[str] = None,
     sinister_type: Optional[str] = None,
@@ -68,10 +87,28 @@ def filter_by_metadata(
         if v is not None
     }
     logger.info("filter_by_metadata called: filters=%s", filters)
-    return (
-        "Aucun document trouvé avec ces filtres. "
-        "Le système de filtrage n'est pas encore connecté à la base de données."
-    )
+    
+    try:
+        # We use empty query "" to just filter, but hybrid_search expects a query.
+        # If query is empty, semantic search will fail, so we'll use a generic terms.
+        # Alternatively, we just use a generic query like "rapport d'expertise".
+        async with async_session() as session:
+            results = await hybrid_search(session, "rapport expertise", top_k=5, filters=filters)
+            
+            if not results:
+                return "Aucun document trouvé avec ces filtres."
+                
+            formatted = []
+            for r in results:
+                content = r.parent_content if r.parent_content else r.content
+                cite = f"[Ref: {r.reference or r.filename}, Page: {r.page_start}]"
+                formatted.append(f"{cite}\n{content}\n")
+                
+            return "\n---\n".join(formatted)
+            
+    except Exception as exc:
+        logger.error("Error in filter_by_metadata: %s", exc)
+        return "Erreur lors de l'application des filtres."
 
 
 @tool
@@ -88,8 +125,8 @@ def get_document_summary(document_reference: str) -> str:
     """
     logger.info("get_document_summary called: ref=%r", document_reference)
     return (
-        "Résumé non disponible. "
-        "Le système n'est pas encore connecté à la base de données."
+        "Fonction de résumé global non encore implémentée. "
+        "Vous pouvez utiliser search_documents avec le numéro de référence pour chercher des détails."
     )
 
 
@@ -108,8 +145,8 @@ def compare_documents(references: list[str]) -> str:
     """
     logger.info("compare_documents called: refs=%s", references)
     return (
-        "Comparaison non disponible. "
-        "Le système n'est pas encore connecté à la base de données."
+        "Comparaison non encore implémentée. "
+        "Effectuez des recherches sur chaque document séparément."
     )
 
 
