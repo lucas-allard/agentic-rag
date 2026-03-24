@@ -12,6 +12,7 @@ from app.agent.tools import (
     compare_documents,
     filter_by_metadata,
     get_document_summary,
+    parse_retrieval_tool_output,
     search_documents,
 )
 from app.agent.guardrails import (
@@ -68,6 +69,7 @@ class TestAgentState:
         assert "citations" in keys
         assert "step_count" in keys
         assert "conversation_id" in keys
+        assert "final_response" in keys
 
 
 # ── Tools Tests ──────────────────────────────────────
@@ -77,8 +79,8 @@ class TestTools:
     """Verify tool definitions and invocability."""
 
     def test_all_tools_list(self):
-        """ALL_TOOLS should contain exactly 5 tools."""
-        assert len(ALL_TOOLS) == 5
+        """ALL_TOOLS should expose only reliable V1 tools."""
+        assert len(ALL_TOOLS) == 2
 
     def test_tool_names(self):
         """Each tool should have a unique name."""
@@ -86,9 +88,6 @@ class TestTools:
         expected = {
             "search_documents",
             "filter_by_metadata",
-            "get_document_summary",
-            "compare_documents",
-            "ask_user_clarification",
         }
         assert names == expected
 
@@ -103,13 +102,16 @@ class TestTools:
         monkeypatch.setattr("app.agent.tools.async_session", lambda: mock_cm)
         result = await search_documents.ainvoke({"query": "test query", "top_k": 5})
         assert isinstance(result, str)
-        assert "Aucun document" in result
+        payload = parse_retrieval_tool_output(result)
+        assert payload is not None
+        assert payload["results"] == []
+        assert "Aucun document" in payload["summary"]
 
     @pytest.mark.asyncio
     async def test_filter_by_metadata_invocable(self, monkeypatch):
         """filter_by_metadata should accept keyword args."""
         from unittest.mock import AsyncMock, MagicMock
-        monkeypatch.setattr("app.agent.tools.hybrid_search", AsyncMock(return_value=[]))
+        monkeypatch.setattr("app.agent.tools.metadata_first_search", AsyncMock(return_value=[]))
         mock_cm = MagicMock()
         mock_cm.__aenter__ = AsyncMock()
         mock_cm.__aexit__ = AsyncMock()
@@ -119,7 +121,13 @@ class TestTools:
             "machine": "compresseur",
         })
         assert isinstance(result, str)
-        assert "Aucun document" in result
+        payload = parse_retrieval_tool_output(result)
+        assert payload is not None
+        assert payload["results"] == []
+        assert "Aucun document" in payload["summary"]
+
+    def test_parse_retrieval_tool_output_invalid(self):
+        assert parse_retrieval_tool_output("not-json") is None
 
     def test_get_document_summary_invocable(self):
         result = get_document_summary.invoke({"document_reference": "REF-001"})

@@ -1,11 +1,19 @@
 """Tests for Phase 6 — Hybrid Retrieval and Vector Store."""
 
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import fitz
 import pytest
+from sqlalchemy import func, select
 
+from app.database import async_session
+from app.ingestion.service import sync_directory_documents
+from app.models.chunk import Chunk
+from app.models.document import Document
 from app.retrieval.hybrid_search import compute_rrf, hybrid_search
+from app.retrieval.vector_store import metadata_search
 
 
 # ── RRF Tests ────────────────────────────────────────
@@ -175,3 +183,93 @@ async def test_hybrid_search_flow(monkeypatch):
 
     c2_res = next(r for r in results if r.chunk_id == str(c2_id))
     assert c2_res.parent_content is None
+
+
+def create_test_pdf(path: Path, pages: list[str]) -> None:
+    """Create a simple text-based PDF for sync and retrieval tests."""
+    doc = fitz.open()
+    for text in pages:
+        page = doc.new_page()
+        page.insert_text((72, 72), text, fontsize=11)
+    doc.save(str(path))
+    doc.close()
+
+
+@pytest.mark.asyncio
+async def test_sync_preserves_document_identity(tmp_path):
+    pdf_path = tmp_path / "identity.pdf"
+    create_test_pdf(
+        pdf_path,
+        [
+            "RAPPORT D'EXPERTISE TECHNIQUE\nDéfaillance d’une remontée mécanique – Télésiège débrayable 6 places",
+            "Analyse de la panne mécanique et des vibrations.",
+        ],
+    )
+
+    embedder = MagicMock()
+    embedder.aembed_documents = AsyncMock(side_effect=lambda texts: [[0.1] * 1536 for _ in texts])
+
+    async with async_session() as session:
+        summary = await sync_directory_documents(session, tmp_path, embedder=embedder)
+        assert summary.added == 1
+
+        first_doc = (await session.execute(select(Document))).scalar_one()
+        first_doc_id = first_doc.id
+        first_hash = first_doc.file_hash
+        first_chunk_count = (
+            await session.execute(
+                select(func.count(Chunk.id)).where(Chunk.document_id == first_doc_id)
+            )
+        ).scalar_one()
+
+    create_test_pdf(
+        pdf_path,
+        [
+            "RAPPORT D'EXPERTISE TECHNIQUE\nDéfaillance d’une remontée mécanique – Télésiège débrayable 6 places",
+            "Analyse de la panne mécanique avec un détail technique supplémentaire.",
+        ],
+    )
+
+    async with async_session() as session:
+        summary = await sync_directory_documents(session, tmp_path, embedder=embedder)
+        assert summary.updated >= 1
+
+        second_doc = (await session.execute(select(Document))).scalar_one()
+        second_chunk_count = (
+            await session.execute(
+                select(func.count(Chunk.id)).where(Chunk.document_id == first_doc_id)
+            )
+        ).scalar_one()
+
+    assert second_doc.id == first_doc_id
+    assert second_doc.file_hash != first_hash
+    assert second_chunk_count == first_chunk_count
+
+
+@pytest.mark.asyncio
+async def test_archived_documents_are_hidden_from_retrieval(tmp_path):
+    pdf_path = tmp_path / "archive.pdf"
+    create_test_pdf(
+        pdf_path,
+        [
+            "RAPPORT D'EXPERTISE TECHNIQUE\nDéfaillance d’une remontée mécanique – Télésiège débrayable 6 places",
+        ],
+    )
+
+    embedder = MagicMock()
+    embedder.aembed_documents = AsyncMock(side_effect=lambda texts: [[0.1] * 1536 for _ in texts])
+
+    async with async_session() as session:
+        await sync_directory_documents(session, tmp_path, embedder=embedder)
+
+    pdf_path.unlink()
+
+    async with async_session() as session:
+        summary = await sync_directory_documents(session, tmp_path, embedder=embedder)
+        assert summary.archived >= 1
+
+        archived_doc = (await session.execute(select(Document))).scalar_one()
+        assert archived_doc.is_active is False
+
+        results = await metadata_search(session, {"machine": "Télésiège"})
+        assert results == []

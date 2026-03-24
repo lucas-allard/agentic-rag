@@ -45,6 +45,19 @@ class TestSettings:
         assert "psycopg2" in s.sync_database_url
         assert "asyncpg" not in s.sync_database_url
 
+    def test_runtime_database_url_for_tests(self):
+        """APP_ENV=test should use the dedicated test database URL."""
+        s = Settings(
+            _env_file=None,
+            APP_ENV="test",
+            DATABASE_URL="postgresql+asyncpg://u:p@host/db",
+            DATABASE_URL_TEST="postgresql+asyncpg://u:p@host/db_test",
+            AZURE_OPENAI_ENDPOINT="https://test.openai.azure.com/",
+            AZURE_OPENAI_API_KEY="test-key",
+        )
+        assert s.runtime_database_url.endswith("/db_test")
+        assert "psycopg2" in s.sync_database_url
+
     def test_custom_settings(self):
         """Settings should accept custom values."""
         s = Settings(

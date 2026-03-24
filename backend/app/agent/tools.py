@@ -1,4 +1,4 @@
-"""Agent tools — the 5 tools available to the ReAct agent."""
+"""Agent tools — the reliable tools exposed to the V1 agent."""
 
 import json
 import logging
@@ -6,10 +6,60 @@ from typing import Optional
 
 from langchain_core.tools import tool
 
+from app.agent.state import RetrievedDocument
 from app.database import async_session
-from app.retrieval.hybrid_search import hybrid_search
+from app.retrieval.hybrid_search import hybrid_search, metadata_first_search
 
 logger = logging.getLogger(__name__)
+
+
+def _serialize_results(tool_name: str, results: list[RetrievedDocument], summary: str) -> str:
+    """Serialize retrieval results for both the LLM and graph post-processing."""
+    context_parts = []
+    payload_results = []
+    for index, result in enumerate(results, start=1):
+        llm_content = result.parent_content or result.content
+        label = result.reference or result.filename
+        context_parts.append(
+            "\n".join(
+                [
+                    f"[Source {index}] {label}",
+                    f"Pages: {result.page_start or 'N/A'}-{result.page_end or result.page_start or 'N/A'}",
+                    llm_content,
+                ]
+            )
+        )
+        payload_results.append(
+            {
+                **result.to_dict(),
+                "llm_content": llm_content,
+            }
+        )
+
+    return json.dumps(
+        {
+            "type": "retrieval_results",
+            "tool": tool_name,
+            "summary": summary,
+            "context": "\n\n".join(context_parts),
+            "results": payload_results,
+        },
+        ensure_ascii=False,
+    )
+
+
+def parse_retrieval_tool_output(raw_content: str) -> dict | None:
+    """Parse a retrieval tool payload emitted by ``search_documents`` or metadata search."""
+    try:
+        payload = json.loads(raw_content)
+    except json.JSONDecodeError:
+        return None
+
+    if payload.get("type") != "retrieval_results":
+        return None
+    if not isinstance(payload.get("results"), list):
+        return None
+    return payload
 
 
 @tool
@@ -24,29 +74,32 @@ async def search_documents(query: str, top_k: int = 5) -> str:
         top_k: Number of results to return (default 5).
 
     Returns:
-        Formatted search results with document references and content.
+        A JSON payload containing retrieval context and structured source metadata.
     """
     logger.info("search_documents called: query=%r, top_k=%d", query, top_k)
-    
+
     try:
         async with async_session() as session:
             results = await hybrid_search(session, query, top_k=top_k)
-            
             if not results:
-                return "Aucun document trouvé pour cette recherche."
-                
-            formatted = []
-            for r in results:
-                # Add citation reference inline in tool output so the LLM can cite it
-                content = r.parent_content if r.parent_content else r.content
-                cite = f"[Ref: {r.reference or r.filename}, Page: {r.page_start or 'N/A'}]"
-                formatted.append(f"{cite}\n{content}\n")
-                
-            return "\n---\n".join(formatted)
-            
+                return _serialize_results(
+                    "search_documents",
+                    [],
+                    "Aucun document trouvé pour cette recherche.",
+                )
+
+            return _serialize_results(
+                "search_documents",
+                results,
+                f"{len(results)} document(s) trouvé(s) pour la recherche.",
+            )
     except Exception as exc:
         logger.error("Error in search_documents: %s", exc)
-        return "Erreur lors de la recherche dans la base de données."
+        return _serialize_results(
+            "search_documents",
+            [],
+            "Erreur lors de la recherche dans la base de données.",
+        )
 
 
 @tool
@@ -72,7 +125,7 @@ async def filter_by_metadata(
         date_to: End date filter (YYYY-MM-DD).
 
     Returns:
-        Filtered document results with metadata and content excerpts.
+        A JSON payload containing filtered documents and representative excerpts.
     """
     filters = {
         k: v
@@ -87,28 +140,29 @@ async def filter_by_metadata(
         if v is not None
     }
     logger.info("filter_by_metadata called: filters=%s", filters)
-    
+
     try:
-        # We use empty query "" to just filter, but hybrid_search expects a query.
-        # If query is empty, semantic search will fail, so we'll use a generic terms.
-        # Alternatively, we just use a generic query like "rapport d'expertise".
         async with async_session() as session:
-            results = await hybrid_search(session, "rapport expertise", top_k=5, filters=filters)
-            
+            results = await metadata_first_search(session, filters=filters, top_k=5)
             if not results:
-                return "Aucun document trouvé avec ces filtres."
-                
-            formatted = []
-            for r in results:
-                content = r.parent_content if r.parent_content else r.content
-                cite = f"[Ref: {r.reference or r.filename}, Page: {r.page_start}]"
-                formatted.append(f"{cite}\n{content}\n")
-                
-            return "\n---\n".join(formatted)
-            
+                return _serialize_results(
+                    "filter_by_metadata",
+                    [],
+                    "Aucun document trouvé avec ces filtres.",
+                )
+
+            return _serialize_results(
+                "filter_by_metadata",
+                results,
+                f"{len(results)} document(s) trouvé(s) avec ces filtres.",
+            )
     except Exception as exc:
         logger.error("Error in filter_by_metadata: %s", exc)
-        return "Erreur lors de l'application des filtres."
+        return _serialize_results(
+            "filter_by_metadata",
+            [],
+            "Erreur lors de l'application des filtres.",
+        )
 
 
 @tool
@@ -172,7 +226,4 @@ def ask_user_clarification(question: str) -> str:
 ALL_TOOLS = [
     search_documents,
     filter_by_metadata,
-    get_document_summary,
-    compare_documents,
-    ask_user_clarification,
 ]

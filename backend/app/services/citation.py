@@ -1,11 +1,42 @@
 """Citation engine — formats sources for the final user response."""
 
-import copy
+from app.agent.state import SourceCitation
+from app.config import settings
 
-from app.agent.state import Citation
+
+def normalize_excerpt(text: str, max_chars: int | None = None) -> str:
+    """Normalize and trim a source excerpt for UI and persistence."""
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        return ""
+
+    limit = max_chars or settings.source_excerpt_max_chars
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: limit - 1].rstrip() + "…"
 
 
-def compile_citations(citations: list[Citation]) -> str:
+def dedupe_citations(citations: list[SourceCitation]) -> list[SourceCitation]:
+    """Deduplicate citations while preserving order."""
+    seen: set[tuple[str, int | None, int | None, str | None]] = set()
+    deduped: list[SourceCitation] = []
+
+    for cite in citations:
+        identifier = (
+            cite.document_id,
+            cite.page_start,
+            cite.page_end,
+            cite.section,
+        )
+        if identifier in seen:
+            continue
+        seen.add(identifier)
+        deduped.append(cite)
+
+    return deduped
+
+
+def compile_citations(citations: list[SourceCitation]) -> str:
     """Compile a list of citations into a readable markdown block.
 
     Args:
@@ -18,15 +49,7 @@ def compile_citations(citations: list[Citation]) -> str:
         return ""
 
     result = "\n\n---\n**Sources :**\n"
-    seen: set[str] = set()
-
-    for idx, cite in enumerate(citations, 1):
-        # Build unique identifier for deduplication
-        identifier = f"{cite.reference}_{cite.page_start}_{cite.section}"
-        if identifier in seen:
-            continue
-        seen.add(identifier)
-
+    for idx, cite in enumerate(dedupe_citations(citations), 1):
         ref_str = cite.reference if cite.reference else cite.filename
         loc_str = ""
         if cite.page_start:
@@ -41,7 +64,7 @@ def compile_citations(citations: list[Citation]) -> str:
     return result
 
 
-def append_citations_to_text(text: str, citations: list[Citation]) -> str:
+def append_citations_to_text(text: str, citations: list[SourceCitation]) -> str:
     """Append the compiled citations block to the generated text."""
     if not citations:
         return text

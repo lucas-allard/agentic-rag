@@ -3,19 +3,16 @@
 import json
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from app.agent.state import Citation
-from app.api.chat import ChatRequest
+from app.database import async_session
+from app.models.document import Document
 from app.main import app
 from app.services.azure_openai import (
     get_azure_chat_model,
     get_azure_embeddings_model,
 )
 from app.services.citation import append_citations_to_text, compile_citations
-
-
-client = TestClient(app)
 
 
 # ── Services Tests ───────────────────────────────────
@@ -92,42 +89,15 @@ class TestCitationEngine:
 
 # ── API Tests ────────────────────────────────────────
 
-# Mock DB session to avoid connection errors during test
-from app.database import get_session
-
-async def override_get_session():
-    # Return a dummy mock that handles execute()
-    class MockResult:
-        def scalars(self):
-            class MockScalars:
-                def all(self):
-                    from app.models.document import Document
-                    from app.models.chunk import Chunk  # Fix InvalidRequestError during mapper init
-                    import uuid
-                    doc = Document(id=uuid.uuid4(), filename="test.pdf", page_count=5)
-                    return [doc]
-            return MockScalars()
-        def scalar(self):
-            return 1
-            
-    class MockSession:
-        async def execute(self, *args, **kwargs):
-            return MockResult()
-            
-    yield MockSession()
-
-app.dependency_overrides[get_session] = override_get_session
-
-
 class TestAPIEndpoints:
     """Test FastAPI routes."""
 
-    def test_health_check(self):
+    def test_health_check(self, client):
         response = client.get("/health")
         assert response.status_code == 200
         assert response.json()["status"] == "ok"
 
-    def test_chat_empty_message(self):
+    def test_chat_empty_message(self, client):
         response = client.post("/api/chat", json={"message": "   "})
         assert response.status_code == 400
         assert "empty" in response.json()["detail"].lower()
@@ -152,10 +122,10 @@ class TestAPIEndpoints:
             assert len(events) > 0
             # At least one event should signify error or start
             types = {e["type"] for e in events}
-            assert "error" in types or "tool_start" in types or "chunk" in types
+            assert "error" in types or "tool_start" in types or "chunk" in types or "done" in types
 
     @pytest.mark.asyncio
-    async def test_trigger_ingestion(self):
+    async def test_trigger_ingestion(self, client):
         """Test the background ingestion endpoint."""
         # TestClient is fine here since it's just a regular POST returning JSON
         response = client.post("/api/documents/ingest", json={"directory_path": "/tmp"})
@@ -163,10 +133,32 @@ class TestAPIEndpoints:
         assert response.json()["status"] == "accepted"
 
     @pytest.mark.asyncio
-    async def test_list_documents(self):
+    async def test_list_documents(self, client):
         """List documents should return 200 and a standardized list."""
         response = client.get("/api/documents")
         assert response.status_code == 200
         data = response.json()
         assert "total" in data
         assert "items" in data
+
+    @pytest.mark.asyncio
+    async def test_list_documents_skips_archived(self, client):
+        """Archived documents should not appear in the default listing."""
+        async with async_session() as session:
+            session.add(
+                Document(
+                    filename="archived.pdf",
+                    filepath="/tmp/archived.pdf",
+                    file_hash="archived-hash",
+                    page_count=1,
+                    is_scanned=False,
+                    is_active=False,
+                )
+            )
+            await session.commit()
+
+        response = client.get("/api/documents")
+        assert response.status_code == 200
+        data = response.json()
+        filenames = {item["filename"] for item in data["items"]}
+        assert "archived.pdf" not in filenames

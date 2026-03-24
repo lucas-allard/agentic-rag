@@ -1,8 +1,8 @@
 """Tests for Phase 3 — Ingestion pipeline components."""
 
-import tempfile
-import uuid
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import fitz  # PyMuPDF
 import pytest
@@ -19,13 +19,15 @@ from app.ingestion.chunker import (
     estimate_tokens,
     split_text_by_size,
     create_parent_child_chunks,
-    detect_sections,
 )
 from app.ingestion.metadata import (
     DocumentMetadata,
+    extract_all_metadata,
+    extract_deterministic_metadata,
     extract_metadata_from_text,
     parse_llm_metadata_response,
     build_extraction_prompt,
+    parse_report_date,
 )
 from app.ingestion.embedder import batch_texts
 
@@ -252,6 +254,60 @@ class TestMetadata:
         assert d["reference"] == "REF-001"
         assert d["client"] == "Test"
         assert "sinister_type" in d
+
+    def test_parse_report_date(self):
+        parsed, raw = parse_report_date("15/03/2024")
+        assert parsed.isoformat() == "2024-03-15"
+        assert raw is None
+
+        parsed, raw = parse_report_date("15 mars 2024")
+        assert parsed.isoformat() == "2024-03-15"
+        assert raw is None
+
+        parsed, raw = parse_report_date("not a date")
+        assert parsed is None
+        assert raw == "not a date"
+
+    def test_deterministic_metadata_real_pdf(self):
+        pdf_path = Path("data/documents/rapport_expertise_remontee_mecanique_complet.pdf")
+        doc = load_pdf(pdf_path)
+        first_pages_text = "\n".join(page["text"] for page in doc.raw_pages[:2])
+        meta = extract_deterministic_metadata(first_pages_text, doc.filename)
+
+        assert meta.machine == "Télésiège débrayable 6 places"
+        assert meta.sinister_type == "panne mécanique"
+        assert meta.reference is None
+        assert meta.report_date is None
+        assert meta.client is None
+        assert meta.expert is None
+
+    @pytest.mark.asyncio
+    async def test_extract_all_metadata_prefers_deterministic_values(self, monkeypatch):
+        from app import config as app_config
+
+        monkeypatch.setattr(app_config.settings, "app_env", "development")
+
+        fake_llm = SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value=SimpleNamespace(
+                    content='{"reference":"LLM-001","report_date":"2024-01-01","client":"Client LLM","sinister_type":"incendie","machine":"Mauvaise machine","expert":"Expert LLM"}'
+                )
+            )
+        )
+        monkeypatch.setattr("app.ingestion.metadata.get_azure_chat_model", lambda model_type="grading": fake_llm)
+
+        text = (
+            "RAPPORT D'EXPERTISE TECHNIQUE\n"
+            "Défaillance d’une remontée mécanique – Télésiège débrayable 6 places\n"
+            "Le rapport décrit une panne mécanique majeure."
+        )
+        result = await extract_all_metadata(text, "rapport.pdf")
+
+        assert result["machine"] == "Télésiège débrayable 6 places"
+        assert result["sinister_type"] == "panne mécanique"
+        assert result["reference"] == "LLM-001"
+        assert result["client"] == "Client LLM"
+        assert result["expert"] == "Expert LLM"
 
 
 # ── Embedder Tests ───────────────────────────────────
