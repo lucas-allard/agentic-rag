@@ -3,6 +3,11 @@
 ## Contexte
 Assistant IA (Agentic RAG) conçu pour un cabinet d'expertise industrielle. L'agent interroge des rapports d'expertise (PDF) et fournit des réponses sourcées et traçables aux experts.
 
+## Release V1 Fiable
+- Commande de sync canonique: depuis `backend/`, exécuter `uv run python scripts/sync_documents.py data/documents`.
+- Comportement d'archive: la resynchronisation est non destructive; les documents absents du corpus sont archivés via `is_active=false` et les `document_id` sont préservés pour les documents inchangés.
+- Limite connue: l'extraction des métadonnées reste partielle sur certains PDF; `report_date`, `reference`, `client` et `expert` peuvent rester `null` si le texte source ne les expose pas clairement.
+
 ## Architecture Principale
 
 Le système s'articule autour des composants techniques suivants :

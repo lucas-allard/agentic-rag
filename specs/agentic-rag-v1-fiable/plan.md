@@ -9,6 +9,11 @@
 - Reporter les briques "agentiques" avancées tant que la base documentaire n'est pas vérifiable de bout en bout.
 - Organiser le travail en 2 phases: `V1 fiable` puis `V1.1 agentique utile`.
 
+## Release Freeze Note
+- Commande de sync canonique: depuis `backend/`, exécuter `uv run python scripts/sync_documents.py data/documents`.
+- Comportement d'archive: la resynchronisation est non destructive; les documents absents du corpus sont archivés via `is_active=false` et les `document_id` sont préservés pour les documents inchangés.
+- Limite connue: l'extraction des métadonnées reste partielle sur certains PDF; `report_date`, `reference`, `client` et `expert` peuvent rester `null` si le texte source ne les expose pas clairement.
+
 ## Confirmed Inputs
 - Le projet cible un cabinet d'expertise industrielle qui interroge des centaines de PDF textuels.
 - Le socle technique actuel est déjà en place: FastAPI, PostgreSQL + pgvector, LangGraph, frontend Next.js.

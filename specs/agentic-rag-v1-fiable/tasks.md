@@ -48,8 +48,8 @@
 - [x] T012 Add regression tests in `backend/tests/test_retrieval.py` and `backend/tests/test_api.py` proving that resync preserves `document_id`, avoids duplicate chunks, and leaves stored source links valid.
 
 ## Final Phase: Polish
-- [ ] T013 Update `README.md` and `specs/agentic-rag-v1-fiable/plan.md` with the canonical test DB setup, the resync command, and the expected archive / upsert behavior.
-- [ ] T014 Run a manual smoke pass on the real PDF corpus using the documented commands and record remaining limitations or follow-up items in `specs/agentic-rag-v1-fiable/plan.md`.
+- [x] T013 Update `README.md` and `specs/agentic-rag-v1-fiable/plan.md` with the canonical test DB setup, the resync command, and the expected archive / upsert behavior.
+- [x] T014 Run a manual smoke pass on the real PDF corpus using the documented commands and record remaining limitations or follow-up items in `specs/agentic-rag-v1-fiable/plan.md`.
 
 ## Dependencies & Execution Order
 - Start with `T001` and `T002`; nothing else should rely on the development database after they land.
